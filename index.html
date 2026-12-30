@@ -96,7 +96,7 @@
 
         <div class="flex flex-col items-end z-10">
           <div class="bg-white/10 backdrop-blur-md border border-white/20 rounded-lg p-3 text-center min-w-[140px]">
-            <span class="block text-[10px] text-teal-100 uppercase tracking-wider mb-1">เลขที่ใบรับรองที่กำลังบันทึก</span>
+            <span class="block text-[10px] text-teal-100 uppercase tracking-wider mb-1">เลขที่ใบรับรองที่กำลังบันทึก<span id="displayYearBE"></span></span>
             <div id="displayNextId" class="text-3xl font-extrabold text-white drop-shadow-md flex justify-center h-8">
               <svg class="animate-spin h-6 w-6 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
             </div>
@@ -517,8 +517,9 @@
     }
 
     window.onload = async function() {
-      document.getElementById('date').valueAsDate = new Date();
+      setDateToday();
       fetchNextId();
+      document.getElementById('date').addEventListener('change', fetchNextId);
       initMooSelect();
       setupIdCardValidation();
       setupProgressTracking();
@@ -577,14 +578,29 @@
       finally { document.getElementById('addressLoading').classList.add('hidden'); }
     };
 
+    // วันที่วันนี้ตามเวลาในเครื่อง (valueAsDate ใช้เวลา UTC ทำให้ก่อน 07:00 น. ได้วันที่เมื่อวาน → เช้า 1 ม.ค. จะกลายเป็นปีเก่า)
+    function setDateToday() {
+      const d = new Date();
+      document.getElementById('date').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    // เลขที่ถัดไปของปี พ.ศ. ตามวันที่ในฟอร์ม (เริ่มนับ 1 ใหม่ทุกปี)
+    let nextIdRequest = 0;
     async function fetchNextId() {
+      const reqNo = ++nextIdRequest; // เปลี่ยนวันที่เร็วๆ ให้ใช้เฉพาะคำตอบของครั้งล่าสุด
+      const yearLabel = document.getElementById('displayYearBE');
       try {
-        const res = await fetch(`${GAS_API_URL}?action=getNextId`);
+        const date = document.getElementById('date').value;
+        const res = await fetch(`${GAS_API_URL}?action=getNextId&date=${encodeURIComponent(date)}`);
         const result = await res.json();
-        if (result.status === 'success') { displayNextId.innerHTML = result.id; }
-        else { displayNextId.innerText = "Error"; }
+        if (reqNo !== nextIdRequest) return;
+        if (result.status === 'success') {
+          displayNextId.innerText = result.id;
+          yearLabel.innerText = result.yearBE ? ` / พ.ศ. ${result.yearBE}` : '';
+        } else { displayNextId.innerText = "Error"; yearLabel.innerText = ''; }
       } catch (err) {
-        displayNextId.innerText = "Error";
+        if (reqNo !== nextIdRequest) return;
+        displayNextId.innerText = "Error"; yearLabel.innerText = '';
       }
     }
     function initProvinceDropdown() {
@@ -660,7 +676,7 @@
         btn.disabled = false; btn.classList.remove('opacity-75', 'cursor-not-allowed'); btnText.innerText = 'บันทึกข้อมูลลงทะเบียน';
         if (response.status === 'success') {
           Swal.fire({ icon: 'success', title: 'บันทึกสำเร็จ!', text: response.message, confirmButtonColor: '#0f766e' }).then(() => {
-             form.reset(); document.getElementById('date').valueAsDate = new Date();
+             form.reset(); setDateToday();
              provinceSelect.value = "ราชบุรี"; onProvinceChange("ดำเนินสะดวก");
              document.querySelectorAll('input[name="disability_type_option"]').forEach(cb => cb.checked = false);
              document.getElementById('idCardHint').textContent = '';
@@ -669,7 +685,7 @@
              document.getElementById('manualFileUrlInput').value = '';
              document.getElementById('manualLinkWrap').classList.add('hidden');
              window.scrollTo({ top: 0, behavior: 'smooth' });
-             if(response.newId) displayNextId.innerText = response.newId;
+             fetchNextId(); // ถามเลขใหม่ตามปีของวันที่ปัจจุบัน (รายการที่เพิ่งบันทึกอาจเป็นวันที่ย้อนหลังของปีเก่า)
           });
         } else { Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: response.message }); }
       } catch (error) {
